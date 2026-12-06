@@ -40,7 +40,12 @@ fun subjectColors(subject: String): Pair<Int, Int> {
 
 // ============================ الامتحانات ============================
 
-class ExamsPane(private val activity: AppCompatActivity, root: View, private val askNotify: () -> Unit) {
+class ExamsPane(
+    private val activity: AppCompatActivity,
+    root: View,
+    private val onOpenSubject: (String) -> Unit,
+    private val askNotify: () -> Unit
+) {
     private val store = Store(activity)
     private val card: View = root.findViewById(R.id.nextExamCard)
     private val nextSubject: TextView = root.findViewById(R.id.nextSubject)
@@ -48,6 +53,7 @@ class ExamsPane(private val activity: AppCompatActivity, root: View, private val
     private val nextDays: TextView = root.findViewById(R.id.nextDays)
     private val nextDaysLabel: TextView = root.findViewById(R.id.nextDaysLabel)
     private val nextReminders: TextView = root.findViewById(R.id.nextReminders)
+    private val nextReview: TextView = root.findViewById(R.id.nextReview)
     private val empty: View = root.findViewById(R.id.examsEmpty)
     private val upcomingTitle: View = root.findViewById(R.id.upcomingTitle)
     private val adapter = ExamAdapter { confirmDelete(it) }
@@ -79,6 +85,13 @@ class ExamsPane(private val activity: AppCompatActivity, root: View, private val
             }
             val rem = REMINDER_OPTIONS.filter { it.first in next.reminders }.joinToString(" · ") { it.second }
             nextReminders.text = if (rem.isEmpty()) "بدون تذكير" else rem
+            if (store.hasLessonsFor(next.subject)) {
+                nextReview.visibility = View.VISIBLE
+                nextReview.text = "▶ راجع دروس " + next.subject
+                nextReview.setOnClickListener { onOpenSubject(next.subject) }
+            } else {
+                nextReview.visibility = View.GONE
+            }
         }
         val rest = exams.drop(1)
         upcomingTitle.visibility = if (rest.isEmpty()) View.GONE else View.VISIBLE
@@ -257,7 +270,8 @@ fun selectDay(group: MaterialButtonToggleGroup, day: Int) {
 class PeriodAdapter(
     private val showPlay: Boolean,
     private val onClick: (Int, Period) -> Unit,
-    private val onLongPress: (Int, Period) -> Unit
+    private val onLongPress: (Int, Period) -> Unit,
+    private val canPlay: (Period) -> Boolean = { it.sourceKey.isNotEmpty() }
 ) : RecyclerView.Adapter<PeriodAdapter.VH>() {
     private var items: List<Period> = emptyList()
     private var nowIndex = -1
@@ -294,14 +308,18 @@ class PeriodAdapter(
         val isNow = position == nowIndex
         h.now.visibility = if (isNow) View.VISIBLE else View.GONE
         h.card.setBackgroundResource(if (isNow) R.drawable.bg_period_now else R.drawable.bg_period)
-        h.play.visibility = if (showPlay && p.sourceKey.isNotEmpty()) View.VISIBLE else View.GONE
+        h.play.visibility = if (showPlay && canPlay(p)) View.VISIBLE else View.GONE
         h.play.setOnClickListener { onClick(position, p) }
         h.card.setOnClickListener { onClick(position, p) }
         h.card.setOnLongClickListener { onLongPress(position, p); true }
     }
 }
 
-class SchedulePane(private val activity: AppCompatActivity, root: View) {
+class SchedulePane(
+    private val activity: AppCompatActivity,
+    root: View,
+    private val onOpenSubject: (String) -> Unit
+) {
     private val store = Store(activity)
     private val group: MaterialButtonToggleGroup = root.findViewById(R.id.dayGroup)
     private val empty: View = root.findViewById(R.id.scheduleEmpty)
@@ -309,7 +327,8 @@ class SchedulePane(private val activity: AppCompatActivity, root: View) {
     private val adapter = PeriodAdapter(
         showPlay = true,
         onClick = { _, p -> openPeriod(p) },
-        onLongPress = { _, _ -> }
+        onLongPress = { _, _ -> },
+        canPlay = { p -> p.sourceKey.isNotEmpty() || store.hasLessonsFor(p.subject) }
     )
 
     init {
@@ -330,9 +349,12 @@ class SchedulePane(private val activity: AppCompatActivity, root: View) {
     }
 
     private fun openPeriod(p: Period) {
-        if (p.sourceKey.isEmpty()) return
-        val s = store.source(p.sourceKey)
-        if (s == null) activity.toast("الدروس المرتبطة بهذه المادة لم تعد موجودة") else openSource(activity, s)
+        val s = if (p.sourceKey.isEmpty()) null else store.source(p.sourceKey)
+        when {
+            s != null -> openSource(activity, s)
+            store.hasLessonsFor(p.subject) -> onOpenSubject(p.subject)
+            p.sourceKey.isNotEmpty() -> activity.toast("الدروس المرتبطة بهذه المادة لم تعد موجودة")
+        }
     }
 
     fun refresh() {

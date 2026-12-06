@@ -104,6 +104,20 @@
                     android:gravity="center_vertical"
                     android:textColor="#C3C7DB"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/nextReview"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="▶ راجع دروس المادة"
+                    android:textColor="#A9B1E8"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView

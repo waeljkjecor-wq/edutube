@@ -18,6 +18,8 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.launch
@@ -54,18 +56,18 @@ class AdminActivity : AppCompatActivity() {
         statsBox = findViewById(R.id.statsBox)
         statsTitle = findViewById(R.id.statsTitle)
 
+        findViewById<MaterialAutoCompleteTextView>(R.id.addStage).apply {
+            setSimpleItems(stageOptions())
+            setText(store.lastAddStage, false)
+        }
+        findViewById<MaterialAutoCompleteTextView>(R.id.addSubject).setSimpleItems(subjectOptions())
+
         typeGroup.addOnButtonCheckedListener { _, _, isChecked -> if (isChecked) updateHint() }
         updateHint()
         btnAdd.setOnClickListener { addSource() }
 
         sourcesAdapter = AdminSourceAdapter(
-            onEdit = { s ->
-                askName(this, "الاسم الظاهر للطالب", s.name, s.title) { name ->
-                    store.renameSource(s.key, name)
-                    refreshSources()
-                    toast(if (name.isBlank()) "عاد الاسم الأصلي" else "تم تغيير الاسم")
-                }
-            },
+            onEdit = { s -> editSource(s) },
             onDelete = { s -> confirmDelete(s) }
         )
         findViewById<RecyclerView>(R.id.adminSources).apply {
@@ -309,7 +311,11 @@ class AdminActivity : AppCompatActivity() {
             progress.visibility = View.GONE
             result.onSuccess { found ->
                 val custom = findViewById<TextInputEditText>(R.id.customName).text?.toString()?.trim().orEmpty()
-                val s = if (custom.isNotEmpty()) found.copy(name = custom) else found
+                val stage = findViewById<MaterialAutoCompleteTextView>(R.id.addStage).text?.toString()?.trim().orEmpty()
+                val subject = findViewById<MaterialAutoCompleteTextView>(R.id.addSubject).text?.toString()?.trim().orEmpty()
+                val s = found.copy(name = custom, stage = stage, subject = subject)
+                if (stage.isNotEmpty()) store.lastAddStage = stage
+                findViewById<MaterialAutoCompleteTextView>(R.id.addSubject).setText("", false)
                 store.addSource(s)
                 input.setText("")
                 findViewById<TextInputEditText>(R.id.customName).setText("")
@@ -323,6 +329,39 @@ class AdminActivity : AppCompatActivity() {
                 toast(msg ?: "تعذّر الإضافة")
             }
         }
+    }
+
+    private fun stageOptions(): Array<String> = (store.stagesInUse() + DEFAULT_STAGES).distinct().toTypedArray()
+
+    private fun subjectOptions(): Array<String> =
+        (store.subjectsInUse() + store.subjects() + DEFAULT_SUBJECTS).distinctBy { normSubject(it) }.toTypedArray()
+
+    /** تعديل الاسم والمرحلة والمادة لقناة أو قائمة أو فيديو. */
+    private fun editSource(s: Source) {
+        val dialog = BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.dialog_source, null)
+        dialog.setContentView(v)
+        v.findViewById<TextView>(R.id.dsOriginal).text = "${s.type.label} · عنوان يوتيوب: ${s.title}"
+        val name = v.findViewById<TextInputEditText>(R.id.dsName)
+        name.setText(s.name)
+        val stage = v.findViewById<MaterialAutoCompleteTextView>(R.id.dsStage)
+        stage.setSimpleItems(stageOptions())
+        stage.setText(s.stage, false)
+        val subject = v.findViewById<MaterialAutoCompleteTextView>(R.id.dsSubject)
+        subject.setSimpleItems(subjectOptions())
+        subject.setText(s.subject, false)
+        v.findViewById<View>(R.id.dsSave).setOnClickListener {
+            store.updateSourceMeta(
+                s.key,
+                name.text?.toString().orEmpty(),
+                stage.text?.toString().orEmpty(),
+                subject.text?.toString().orEmpty()
+            )
+            dialog.dismiss()
+            refreshSources()
+            toast("تم الحفظ")
+        }
+        dialog.show()
     }
 
     private fun confirmDelete(s: Source) {

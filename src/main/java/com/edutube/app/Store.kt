@@ -10,7 +10,14 @@ enum class SourceType(val label: String) {
     VIDEO("فيديو")
 }
 
-data class Source(val type: SourceType, val id: String, val title: String, val name: String = "") {
+data class Source(
+    val type: SourceType,
+    val id: String,
+    val title: String,
+    val name: String = "",
+    val stage: String = "",
+    val subject: String = ""
+) {
     val key: String get() = "${type.name}:$id"
 
     /** الاسم الظاهر للطالب: الاسم المخصص إن وُجد، وإلا عنوان يوتيوب. */
@@ -78,7 +85,7 @@ class Store(context: Context) {
             val type = runCatching { SourceType.valueOf(o.getString("type")) }.getOrNull() ?: continue
             val id = o.optString("id")
             if (id.isEmpty()) continue
-            out.add(Source(type, id, o.optString("title", id), o.optString("name")))
+            out.add(Source(type, id, o.optString("title", id), o.optString("name"), o.optString("stage"), o.optString("subject")))
         }
         return out
     }
@@ -88,7 +95,8 @@ class Store(context: Context) {
     private fun saveSources(list: List<Source>) {
         val arr = JSONArray()
         list.forEach {
-            arr.put(JSONObject().put("type", it.type.name).put("id", it.id).put("title", it.title).put("name", it.name))
+            arr.put(JSONObject().put("type", it.type.name).put("id", it.id).put("title", it.title).put("name", it.name)
+                    .put("stage", it.stage).put("subject", it.subject))
         }
         p.edit().putString("sources", arr.toString()).apply()
     }
@@ -100,6 +108,13 @@ class Store(context: Context) {
     /** تغيير الاسم الظاهر (فارغ = العودة لعنوان يوتيوب). */
     fun renameSource(key: String, name: String) {
         saveSources(sources().map { if (it.key == key) it.copy(name = name.trim()) else it })
+    }
+
+    /** تعديل الاسم والمرحلة والمادة معاً. */
+    fun updateSourceMeta(key: String, name: String, stage: String, subject: String) {
+        saveSources(sources().map {
+            if (it.key == key) it.copy(name = name.trim(), stage = stage.trim(), subject = subject.trim()) else it
+        })
     }
 
     fun removeSource(key: String) {

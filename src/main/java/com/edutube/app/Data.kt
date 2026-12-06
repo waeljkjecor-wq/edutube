@@ -52,6 +52,48 @@ private val MONTHS = listOf(
 
 const val DAY_MS = 24L * 60 * 60 * 1000
 
+val DEFAULT_STAGES = listOf(
+    "الأول ابتدائي", "الثاني ابتدائي", "الثالث ابتدائي", "الرابع ابتدائي", "الخامس ابتدائي", "السادس ابتدائي",
+    "الأول متوسط", "الثاني متوسط", "الثالث متوسط",
+    "الرابع إعدادي", "الخامس إعدادي", "السادس إعدادي"
+)
+
+val DEFAULT_SUBJECTS = listOf(
+    "الرياضيات", "العلوم", "الفيزياء", "الكيمياء", "الأحياء", "اللغة العربية",
+    "اللغة الإنكليزية", "التربية الإسلامية", "الاجتماعيات", "الحاسوب"
+)
+
+/** توحيد اسم المادة للمقارنة: «رياضيات» = «الرياضيات». */
+fun normSubject(s: String): String = s.trim().replace(" ", "").removePrefix("ال")
+
+fun Store.stagesInUse(): List<String> = sources().map { it.stage.trim() }.filter { it.isNotEmpty() }.distinct()
+
+fun Store.subjectsInUse(): List<String> =
+    sources().map { it.subject.trim() }.filter { it.isNotEmpty() }.distinctBy { normSubject(it) }
+
+/** هل توجد دروس مضافة لهذه المادة؟ */
+fun Store.hasLessonsFor(subject: String): Boolean =
+    subject.isNotBlank() && sources().any { it.subject.isNotBlank() && normSubject(it.subject) == normSubject(subject) }
+
+var Store.selectedStage: String
+    get() = raw("sel_stage") ?: ""
+    set(value) {
+        putRaw("sel_stage", value)
+    }
+
+var Store.selectedSubject: String
+    get() = raw("sel_subject") ?: ""
+    set(value) {
+        putRaw("sel_subject", value)
+    }
+
+/** آخر مرحلة اختارها المشرف عند الإضافة، لتُقترح تلقائياً. */
+var Store.lastAddStage: String
+    get() = raw("last_add_stage") ?: ""
+    set(value) {
+        putRaw("last_add_stage", value)
+    }
+
 // ======================= تنسيق =======================
 
 fun fmtTime(minutesOfDay: Int): String {

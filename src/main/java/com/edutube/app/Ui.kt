@@ -108,6 +108,7 @@ class SourceAdapter(private val onClick: (Source) -> Unit) : RecyclerView.Adapte
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val name: TextView = v.findViewById(R.id.name)
         val sub: TextView = v.findViewById(R.id.sub)
+        val subjectLabel: TextView = v.findViewById(R.id.subjectLabel)
     }
 
     fun submit(list: List<Source>, subs: Map<String, String>) {
@@ -124,6 +125,15 @@ class SourceAdapter(private val onClick: (Source) -> Unit) : RecyclerView.Adapte
     override fun onBindViewHolder(h: VH, position: Int) {
         val s = items[position]
         h.name.text = s.display
+        if (s.subject.isBlank()) {
+            h.subjectLabel.visibility = View.GONE
+        } else {
+            val (fg, bg) = subjectColors(s.subject)
+            h.subjectLabel.visibility = View.VISIBLE
+            h.subjectLabel.text = s.subject
+            h.subjectLabel.setTextColor(fg)
+            h.subjectLabel.backgroundTintList = ColorStateList.valueOf(bg)
+        }
         h.sub.text = subs[s.key] ?: s.type.label
         h.itemView.setOnClickListener { onClick(s) }
     }
@@ -155,7 +165,11 @@ class AdminSourceAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val s = items[position]
         h.tag.text = s.type.label
-        h.name.text = if (s.name.isBlank()) s.title else "${s.name}\n(يوتيوب: ${s.title})"
+        val meta = listOf(s.stage, s.subject).filter { it.isNotBlank() }.joinToString(" · ")
+        val lines = mutableListOf(s.display)
+        if (s.name.isNotBlank()) lines.add("(يوتيوب: ${s.title})")
+        lines.add(if (meta.isEmpty()) "⚠️ بلا مرحلة أو مادة" else meta)
+        h.name.text = lines.joinToString("\n")
         h.del.setOnClickListener { onDelete(s) }
         h.edit.setOnClickListener { onEdit(s) }
     }

@@ -21,6 +21,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -43,6 +45,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var headerTitle: TextView
     private lateinit var headerSub: TextView
     private lateinit var bottomNav: BottomNavigationView
+    private lateinit var stageScroll: View
+    private lateinit var stageChips: ChipGroup
+    private lateinit var subjectScroll: View
+    private lateinit var subjectChips: ChipGroup
+    private lateinit var lessonsTitle: TextView
 
     private lateinit var examsPane: ExamsPane
     private lateinit var schedulePane: SchedulePane
@@ -79,6 +86,11 @@ class MainActivity : AppCompatActivity() {
         headerTitle = findViewById(R.id.headerTitle)
         headerSub = findViewById(R.id.headerSub)
         bottomNav = findViewById(R.id.bottomNav)
+        stageScroll = findViewById(R.id.stageScroll)
+        stageChips = findViewById(R.id.stageChips)
+        subjectScroll = findViewById(R.id.subjectScroll)
+        subjectChips = findViewById(R.id.subjectChips)
+        lessonsTitle = findViewById(R.id.lessonsTitle)
 
         sourceAdapter = SourceAdapter { openSource(this, it) }
         findViewById<RecyclerView>(R.id.sourcesList).apply {
@@ -92,8 +104,12 @@ class MainActivity : AppCompatActivity() {
         searchList.adapter = searchAdapter
         search.doAfterTextChanged { runSearch(it?.toString().orEmpty()) }
 
-        examsPane = ExamsPane(this, examsPaneView) { askNotificationPermission() }
-        schedulePane = SchedulePane(this, schedulePaneView)
+        examsPane = ExamsPane(
+            activity = this, root = examsPaneView,
+            onOpenSubject = { openSubject(it) },
+            askNotify = { askNotificationPermission() }
+        )
+        schedulePane = SchedulePane(this, schedulePaneView) { openSubject(it) }
         telegramPane = TelegramPane(this, tgPaneView)
 
         tabYt.setOnClickListener { setLessonsTab("yt") }
@@ -243,7 +259,43 @@ class MainActivity : AppCompatActivity() {
                 else -> s.type.label
             }
         }
-        sourceAdapter.submit(sources, subs)
+        // ---- تصفية حسب المرحلة والمادة ----
+        val stages = store.stagesInUse()
+        var stage = ""
+        if (stages.size > 1) {
+            stage = store.selectedStage
+            if (stage !in stages) {
+                stage = stages.first()
+                store.selectedStage = stage
+            }
+        }
+        val inStage = if (stage.isEmpty()) sources else sources.filter { it.stage.isBlank() || it.stage == stage }
+        val subjects = inStage.map { it.subject.trim() }.filter { it.isNotEmpty() }.distinctBy { normSubject(it) }
+        var subject = store.selectedSubject
+        if (subject.isNotEmpty() && subjects.none { normSubject(it) == normSubject(subject) }) {
+            subject = ""
+            store.selectedSubject = ""
+        }
+        val shown = if (subject.isEmpty()) {
+            inStage.sortedWith(compareBy<Source>({ it.subject.isBlank() }, { normSubject(it.subject) }))
+        } else {
+            inStage.filter { normSubject(it.subject) == normSubject(subject) }
+        }
+
+        stageScroll.visibility = if (stages.size > 1) View.VISIBLE else View.GONE
+        buildChips(stageChips, stages, stage) {
+            store.selectedStage = it
+            store.selectedSubject = ""
+            refresh()
+        }
+        subjectScroll.visibility = if (subjects.isNotEmpty()) View.VISIBLE else View.GONE
+        buildChips(subjectChips, listOf("") + subjects, subject) {
+            store.selectedSubject = it
+            refresh()
+        }
+        lessonsTitle.text = if (subject.isEmpty()) "قنواتي الدراسية" else subject
+
+        sourceAdapter.submit(shown, subs)
         emptyText.visibility = if (sources.isEmpty()) View.VISIBLE else View.GONE
 
         val last = store.last()
@@ -256,6 +308,35 @@ class MainActivity : AppCompatActivity() {
             continueSection.visibility = View.GONE
         }
         if (section == "lessons" && lessonsTab == "yt" && search.text.isNotEmpty()) runSearch(search.text.toString())
+    }
+
+    private fun buildChips(group: ChipGroup, values: List<String>, selected: String, onPick: (String) -> Unit) {
+        group.removeAllViews()
+        values.forEach { v ->
+            val chip = Chip(this).apply {
+                id = View.generateViewId()
+                text = if (v.isEmpty()) "الكل" else v
+                isCheckable = true
+                isChecked = if (v.isEmpty()) selected.isEmpty() else selected.isNotEmpty() && normSubject(v) == normSubject(selected)
+                setOnClickListener { onPick(v) }
+            }
+            group.addView(chip)
+        }
+    }
+
+    /** يفتح دروس مادة معيّنة (من الجدول أو بطاقة الامتحان). */
+    fun openSubject(subject: String) {
+        val match = store.sources().firstOrNull { it.subject.isNotBlank() && normSubject(it.subject) == normSubject(subject) }
+        if (match == null) {
+            toast("لا توجد دروس مضافة لمادة $subject")
+            return
+        }
+        if (match.stage.isNotBlank()) store.selectedStage = match.stage
+        store.selectedSubject = match.subject
+        search.setText("")
+        lessonsTab = "yt"
+        if (section == "lessons") setLessonsTab("yt") else bottomNav.selectedItemId = R.id.nav_lessons
+        refresh()
     }
 
     /** يحدّث قوائم الفيديوهات في الخلفية حتى يعمل البحث والعدّ. */
