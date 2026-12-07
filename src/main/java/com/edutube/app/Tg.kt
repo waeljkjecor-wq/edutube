@@ -1,6 +1,8 @@
 package com.edutube.app
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import dev.g000sha256.tdl.TdlClient
 import dev.g000sha256.tdl.TdlResult
@@ -22,6 +24,7 @@ import dev.g000sha256.tdl.dto.ChatListMain
 import dev.g000sha256.tdl.dto.ChatTypeBasicGroup
 import dev.g000sha256.tdl.dto.ChatTypePrivate
 import dev.g000sha256.tdl.dto.ChatTypeSupergroup
+import dev.g000sha256.tdl.dto.FileType
 import dev.g000sha256.tdl.dto.FormattedText
 import dev.g000sha256.tdl.dto.InputDocument
 import dev.g000sha256.tdl.dto.InputFileLocal
@@ -100,7 +103,8 @@ data class TgItem(
     val thumbFileId: Int,
     val duration: Int,
     val isPdf: Boolean,
-    val outgoing: Boolean = false
+    val outgoing: Boolean = false,
+    val saved: Boolean = false
 )
 
 /** اتصال واحد بتيليجرام لكل التطبيق. */
@@ -139,7 +143,10 @@ object Tg {
             c.authorizationStateUpdates.collect { onAuth(c, it.authorizationState) }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            c.newMessageUpdates.collect { _newMessages.emit(it.message) }
+            c.newMessageUpdates.collect {
+                autoDownload(appCtx, it.message)
+                _newMessages.emit(it.message)
+            }
         }
         scope.launch {
             c.setLogVerbosityLevel(newVerbosityLevel = 1)
@@ -411,7 +418,103 @@ object Tg {
         return if (f.local.isDownloadingCompleted && f.local.path.isNotEmpty()) f.local.path else null
     }
 
-    fun toItem(m: Message): TgItem = baseItem(m).copy(outgoing = m.isOutgoing)
+    fun toItem(m: Message): TgItem = baseItem(m).copy(outgoing = m.isOutgoing, saved = isSaved(m))
+
+    private fun isSaved(m: Message): Boolean = when (val ct = m.content) {
+        is MessageDocument -> ct.document.document.local.isDownloadingCompleted
+        is MessageVideo -> ct.video.video.local.isDownloadingCompleted
+        is MessageVoiceNote -> ct.voiceNote.voice.local.isDownloadingCompleted
+        is MessageAudio -> ct.audio.audio.local.isDownloadingCompleted
+        is MessagePhoto -> ct.photo.sizes.lastOrNull()?.photo?.local?.isDownloadingCompleted ?: false
+        else -> false
+    }
+
+    // ---------- التنزيل التلقائي ----------
+
+    fun isWifi(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private val queued = HashSet<Int>()
+
+    /** يبدأ تنزيل الملف في الخلفية (لا ينتظر اكتماله). */
+    private fun queue(fileId: Int) {
+        if (fileId == 0) return
+        synchronized(queued) { if (!queued.add(fileId)) return }
+        val c = synchronized(this) { client } ?: return
+        scope.launch {
+            c.downloadFile(fileId = fileId, priority = 1, offset = 0L, limit = 0L, synchronous = false)
+        }
+    }
+
+    private fun shouldAuto(ctx: Context): Boolean = Store(ctx).autoDownload && isWifi(ctx)
+
+    /** ينزّل ملفات الرسالة إن كانت من مجموعة مسموحة والاتصال واي فاي. */
+    fun autoDownload(ctx: Context, m: Message) {
+        if (!shouldAuto(ctx)) return
+        if (Store(ctx).tgChats().none { it.id == m.chatId }) return
+        val item = toItem(m)
+        if (item.kind == TgKind.TEXT || item.kind == TgKind.OTHER) return
+        if (!item.saved) queue(item.fileId)
+        queue(item.thumbFileId)
+    }
+
+    fun autoDownloadItems(ctx: Context, items: List<TgItem>) {
+        if (!shouldAuto(ctx)) return
+        items.forEach {
+            if (it.kind != TgKind.TEXT && it.kind != TgKind.OTHER) {
+                if (!it.saved) queue(it.fileId)
+                queue(it.thumbFileId)
+            }
+        }
+    }
+
+    @Volatile
+    private var lastScan = 0L
+
+    /** يفحص آخر الرسائل في كل المجموعات المسموحة وينزّل ملفاتها (مرة كل 20 دقيقة على الأكثر). */
+    fun autoDownloadScan(ctx: Context) {
+        if (!isReady || !shouldAuto(ctx)) return
+        val now = System.currentTimeMillis()
+        if (now - lastScan < 20 * 60 * 1000L) return
+        lastScan = now
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            for (chat in Store(appCtx).tgChats()) {
+                runCatching { history(chat.id, 0L, 100).forEach { autoDownload(appCtx, it) } }
+            }
+        }
+    }
+
+    // ---------- التخزين ----------
+
+    private fun dirSize(f: JFile): Long =
+        if (f.isFile) f.length() else (f.listFiles()?.sumOf { dirSize(it) } ?: 0L)
+
+    /** حجم ملفات تيليجرام المحفوظة على الهاتف. */
+    suspend fun filesSize(ctx: Context): Long {
+        val c = synchronized(this) { client }
+        val fast = if (c != null && isReady) c.getStorageStatisticsFast().orNull()?.filesSize else null
+        return fast ?: dirSize(JFile(ctx.filesDir, "tg_files"))
+    }
+
+    /** يمسح كل الملفات المنزّلة (تبقى الرسائل، وتُنزَّل الملفات من جديد عند الحاجة). */
+    suspend fun clearFiles(ctx: Context) {
+        val c = synchronized(this) { client }
+        if (c != null && isReady) {
+            c.optimizeStorage(
+                size = 0L, ttl = 0, count = 0, immunityDelay = 0,
+                fileTypes = emptyArray<FileType>(), chatIds = LongArray(0), excludeChatIds = LongArray(0),
+                returnDeletedFileStatistics = false, chatLimit = 0
+            )
+        } else {
+            JFile(ctx.filesDir, "tg_files").listFiles()?.forEach { it.deleteRecursively() }
+        }
+        JFile(ctx.cacheDir, "tg_upload").deleteRecursively()
+        synchronized(queued) { queued.clear() }
+    }
 
     private fun baseItem(m: Message): TgItem {
         return when (val ct = m.content) {

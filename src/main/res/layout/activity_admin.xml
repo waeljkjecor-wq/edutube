@@ -442,6 +442,52 @@
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp" />
 
+            <!-- التخزين -->
+            <TextView
+                style="@style/SectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="8dp"
+                android:text="التخزين ونهاية السنة" />
+
+            <LinearLayout
+                style="@style/CardBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/storageInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="ملفات تيليجرام المحفوظة: …"
+                    android:textColor="@color/ink"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAutoDl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="52dp"
+                    android:text="تنزيل ملفات المجموعات تلقائياً (واي فاي فقط) لتبقى متوفرة دون إنترنت"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearFiles"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="مسح الملفات المنزّلة" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnNewYear"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="@color/danger"
+                    android:text="بداية سنة دراسية جديدة" />
+            </LinearLayout>
+
             <!-- الإعدادات -->
             <TextView
                 style="@style/SectionTitle"

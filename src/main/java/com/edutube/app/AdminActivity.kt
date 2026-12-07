@@ -126,6 +126,7 @@ class AdminActivity : AppCompatActivity() {
 
         setupTelegram()
         setupWhatsApp()
+        setupStorage()
         refreshSources()
         renderStats()
     }
@@ -234,6 +235,96 @@ class AdminActivity : AppCompatActivity() {
         btnTgLogin.visibility = if (ready) View.GONE else View.VISIBLE
         btnTgPick.visibility = if (ready) View.VISIBLE else View.GONE
         btnTgLogout.visibility = if (ready) View.VISIBLE else View.GONE
+    }
+
+    // ---------- التخزين ونهاية السنة ----------
+
+    private fun setupStorage() {
+        findViewById<MaterialSwitch>(R.id.switchAutoDl).apply {
+            isChecked = store.autoDownload
+            setOnCheckedChangeListener { _, c ->
+                store.autoDownload = c
+                if (c) Tg.autoDownloadScan(this@AdminActivity)
+            }
+        }
+        findViewById<View>(R.id.btnClearFiles).setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("مسح الملفات المنزّلة؟")
+                .setMessage("تُحذف الصور والملفات والفيديو المحفوظة. تبقى الرسائل، ويُعاد تنزيل أي ملف عند فتحه مع وجود إنترنت.")
+                .setPositiveButton("مسح") { _, _ ->
+                    lifecycleScope.launch {
+                        runCatching { Tg.clearFiles(this@AdminActivity) }
+                        toast("تم مسح الملفات")
+                        renderStorage()
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        findViewById<View>(R.id.btnNewYear).setOnClickListener { newYear() }
+        renderStorage()
+    }
+
+    private fun renderStorage() {
+        val info = findViewById<TextView>(R.id.storageInfo)
+        lifecycleScope.launch {
+            val size = runCatching { Tg.filesSize(this@AdminActivity) }.getOrDefault(0L)
+            info.text = "ملفات تيليجرام المحفوظة على الهاتف: " + readableSize(size)
+        }
+    }
+
+    /** بداية سنة جديدة: يختار المشرف ما يُمسح. */
+    private fun newYear() {
+        val labels = arrayOf(
+            "ملفات تيليجرام المنزّلة", "الامتحانات", "عدّاد المشاهدات",
+            "الجدول الأسبوعي", "قنوات وقوائم يوتيوب", "اختيار مجموعات تيليجرام واختصارات واتساب"
+        )
+        val checked = booleanArrayOf(true, true, true, false, false, false)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("بداية سنة دراسية جديدة: ماذا تمسح؟")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("التالي") { _, _ ->
+                if (checked.none { it }) return@setPositiveButton
+                val chosen = labels.filterIndexed { i, _ -> checked[i] }.joinToString("\n• ", prefix = "• ")
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("هل أنت متأكد؟")
+                    .setMessage("سيُمسح نهائياً:\n$chosen")
+                    .setPositiveButton("نعم، امسح") { _, _ -> doNewYear(checked) }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun doNewYear(c: BooleanArray) {
+        lifecycleScope.launch {
+            if (c[0]) runCatching { Tg.clearFiles(this@AdminActivity) }
+            if (c[1]) {
+                store.saveExams(emptyList())
+                Reminders.scheduleAll(this@AdminActivity)
+            }
+            if (c[2]) {
+                store.resetWatch()
+                store.putRaw("last", null)
+            }
+            if (c[3]) for (d in 0..4) store.saveSchedule(d, emptyList())
+            if (c[4]) {
+                store.clearSources()
+                store.selectedStage = ""
+                store.selectedSubject = ""
+            }
+            if (c[5]) {
+                store.saveTgChats(emptyList())
+                store.saveWaLinks(emptyList())
+            }
+            refreshSources()
+            renderStats()
+            renderWa()
+            renderStorage()
+            renderTgStatus(Tg.state.value)
+            toast("تم. سنة دراسية موفّقة 🎓")
+        }
     }
 
     // ---------- واتساب ----------

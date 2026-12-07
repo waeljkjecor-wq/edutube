@@ -47,7 +47,7 @@ class MediaActivity : AppCompatActivity() {
             root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             video = v
         } else {
-            val img = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+            val img = ZoomImageView(this)
             img.load(File(path))
             root.addView(img, full)
         }

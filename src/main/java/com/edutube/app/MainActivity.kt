@@ -148,7 +148,12 @@ class MainActivity : AppCompatActivity() {
         if (Tg.isConfigured(this)) Tg.start(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                Tg.state.collect { if (it is TgState.Ready && lessonsTab == "tg") telegramPane.refresh() }
+                Tg.state.collect {
+                    if (it is TgState.Ready) {
+                        Tg.autoDownloadScan(this@MainActivity)
+                        if (lessonsTab == "tg") telegramPane.refresh()
+                    }
+                }
             }
         }
 
@@ -175,6 +180,7 @@ class MainActivity : AppCompatActivity() {
         if (lessonsTab == "tg") telegramPane.refresh()
         applyLock()
         prefetch()
+        Tg.autoDownloadScan(this)
     }
 
     // ---------- التنقل ----------

@@ -6,6 +6,8 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -26,6 +28,32 @@ class PdfActivity : AppCompatActivity() {
     private var scale = 1f
     private lateinit var list: RecyclerView
     private var screenW = 0
+    private var pinch = 1f
+
+    // التكبير بإصبعين: يُطبَّق عند رفع الأصابع
+    private val scaleDetector by lazy {
+        ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                pinch = 1f
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                pinch *= detector.scaleFactor
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                val target = (scale * pinch).coerceIn(1f, 2.5f)
+                if (kotlin.math.abs(target - scale) > 0.05f) zoom(target - scale)
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (::list.isInitialized) scaleDetector.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,7 +114,7 @@ class PdfActivity : AppCompatActivity() {
     }
 
     private fun zoom(delta: Float) {
-        scale = (scale + delta).coerceIn(1f, 2f)
+        scale = (scale + delta).coerceIn(1f, 2.5f)
         list.layoutParams = list.layoutParams.apply { width = (screenW * scale).toInt() }
         list.adapter?.notifyDataSetChanged()
     }

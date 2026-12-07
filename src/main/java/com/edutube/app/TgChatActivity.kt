@@ -195,6 +195,7 @@ class TgChatActivity : AppCompatActivity() {
         items.clear()
         items.addAll(ms.reversed().map { Tg.toItem(it) })
         adapter.notifyDataSetChanged()
+        Tg.autoDownloadItems(this, items)
         if (items.isNotEmpty()) list.scrollToPosition(items.size - 1)
         progress.visibility = View.GONE
         hasMore = ms.isNotEmpty()
@@ -228,6 +229,7 @@ class TgChatActivity : AppCompatActivity() {
             } else {
                 items.addAll(0, fresh)
                 adapter.notifyItemRangeInserted(0, fresh.size)
+                Tg.autoDownloadItems(this@TgChatActivity, fresh)
             }
             loadingOlder = false
         }
@@ -430,7 +432,8 @@ class TgChatActivity : AppCompatActivity() {
                     h.fileRow.visibility = View.VISIBLE
                     h.fileIcon.text = if (it.isPdf) "PDF" else it.fileName.substringAfterLast('.', "ملف").uppercase().take(4)
                     h.fileName.text = it.fileName
-                    h.fileMeta.text = readableSize(it.size)
+                    val savedNow = it.saved || paths.containsKey(it.fileId)
+                    h.fileMeta.text = readableSize(it.size) + if (savedNow) " · ✓ محفوظ على الهاتف" else ""
                     h.fileOpen.setOnClickListener { _ -> openItem(it) }
                 }
                 TgKind.VOICE, TgKind.AUDIO -> {

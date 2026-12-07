@@ -265,6 +265,13 @@ var Store.tgProxy: String
         putRaw("tg_proxy", value.trim())
     }
 
+/** تنزيل ملفات مجموعات تيليجرام تلقائياً عبر الواي فاي (مفعّل افتراضياً). */
+var Store.autoDownload: Boolean
+    get() = raw("auto_download") != "0"
+    set(value) {
+        putRaw("auto_download", if (value) "1" else "0")
+    }
+
 var Store.tgApiHash: String
     get() = raw("tg_api_hash") ?: ""
     set(value) {

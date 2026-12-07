@@ -117,6 +117,13 @@ class Store(context: Context) {
         })
     }
 
+    /** مسح كل قنوات وقوائم يوتيوب (بداية سنة جديدة). */
+    fun clearSources() {
+        val e = p.edit()
+        p.all.keys.filter { it.startsWith("videos_") || it == "sources" || it == "video_names" || it == "last" }.forEach { e.remove(it) }
+        e.apply()
+    }
+
     fun removeSource(key: String) {
         saveSources(sources().filter { it.key != key })
         p.edit().remove("videos_$key").remove("videos_time_$key").apply()
