@@ -355,6 +355,13 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone" />
+
+        <include
+            android:id="@+id/notesPane"
+            layout="@layout/pane_notes"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
     </FrameLayout>
 
     <com.google.android.material.bottomnavigation.BottomNavigationView

@@ -45,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tgPaneView: View
     private lateinit var examsPaneView: View
     private lateinit var schedulePaneView: View
+    private lateinit var notesPaneView: View
+    private lateinit var notesPane: NotesPane
     private lateinit var headerTitle: TextView
     private lateinit var headerSub: TextView
     private lateinit var bottomNav: BottomNavigationView
@@ -88,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         tgPaneView = findViewById(R.id.tgPane)
         examsPaneView = findViewById(R.id.examsPane)
         schedulePaneView = findViewById(R.id.schedulePane)
+        notesPaneView = findViewById(R.id.notesPane)
         headerTitle = findViewById(R.id.headerTitle)
         headerSub = findViewById(R.id.headerSub)
         bottomNav = findViewById(R.id.bottomNav)
@@ -115,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             askNotify = { askNotificationPermission() }
         )
         schedulePane = SchedulePane(this, schedulePaneView) { openSubject(it) }
+        notesPane = NotesPane(this, notesPaneView)
         telegramPane = TelegramPane(this, tgPaneView)
         localPane = LocalPane(this, localPaneView)
 
@@ -126,6 +130,7 @@ class MainActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.nav_exams -> showSection("exams")
                 R.id.nav_schedule -> showSection("schedule")
+                R.id.nav_notes -> showSection("notes")
                 else -> showSection("lessons")
             }
             true
@@ -183,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         when (section) {
             "exams" -> examsPane.refresh()
             "schedule" -> schedulePane.refresh()
+            "notes" -> notesPane.refresh()
         }
         if (lessonsTab == "tg") telegramPane.refresh()
         if (lessonsTab == "local") localPane.refresh(currentStage())
@@ -199,6 +205,7 @@ class MainActivity : AppCompatActivity() {
         lessonsExtras.visibility = if (lessons) View.VISIBLE else View.GONE
         examsPaneView.visibility = if (s == "exams") View.VISIBLE else View.GONE
         schedulePaneView.visibility = if (s == "schedule") View.VISIBLE else View.GONE
+        notesPaneView.visibility = if (s == "notes") View.VISIBLE else View.GONE
         when (s) {
             "exams" -> {
                 headerTitle.text = "الامتحانات"
@@ -211,6 +218,12 @@ class MainActivity : AppCompatActivity() {
                 headerSub.text = "الحصص الأسبوعية"
                 hideLessons()
                 schedulePane.refresh()
+            }
+            "notes" -> {
+                headerTitle.text = "مذكراتي"
+                headerSub.text = "الدرجات والملاحظات والأوراق المهمة"
+                hideLessons()
+                notesPane.refresh()
             }
             else -> {
                 headerTitle.text = getString(R.string.app_name)

@@ -228,12 +228,18 @@ fun Store.saveExams(list: List<Exam>) {
     putRaw("exams", a.toString())
 }
 
-/** يحذف الامتحانات التي مضى عليها أكثر من يوم. */
+/** الامتحانات القادمة (ومن اليوم الماضي). يحذف ما مضى عليه أكثر من أسبوع. */
 fun Store.upcomingExams(): List<Exam> {
     val all = exams()
-    val keep = all.filter { it.at > System.currentTimeMillis() - DAY_MS }
+    val keep = all.filter { it.at > System.currentTimeMillis() - 7 * DAY_MS }
     if (keep.size != all.size) saveExams(keep)
-    return keep
+    return keep.filter { it.at > System.currentTimeMillis() - DAY_MS }
+}
+
+/** امتحانات انتهت خلال آخر أسبوع (لتذكير الطالب بتسجيل درجته). */
+fun Store.recentPastExams(): List<Exam> {
+    val now = System.currentTimeMillis()
+    return exams().filter { it.at < now && it.at > now - 7 * DAY_MS }
 }
 
 fun Store.schedule(day: Int): List<Period> {

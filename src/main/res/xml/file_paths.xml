@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="tg" path="tg_files/" />
+    <files-path name="notes" path="notes/" />
+    <cache-path name="cam" path="cam/" />
 </paths>

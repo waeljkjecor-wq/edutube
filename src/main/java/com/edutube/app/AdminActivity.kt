@@ -33,6 +33,20 @@ import kotlinx.coroutines.withContext
 class AdminActivity : AppCompatActivity() {
     private lateinit var store: Store
 
+    private val notesBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { NoteFiles.backup(this@AdminActivity, uri) } }
+            toast(if (r.isSuccess) "تم حفظ النسخة الاحتياطية" else "تعذّر الحفظ")
+        }
+    }
+    private val notesRestore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { NoteFiles.restore(this@AdminActivity, uri) } }
+            toast(r.getOrNull()?.let { "تمت استعادة $it مذكرة" } ?: "الملف غير صالح")
+            renderStorage()
+        }
+    }
+
     private val pickLocal = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) askLocalMeta(uris)
     }
@@ -273,6 +287,15 @@ class AdminActivity : AppCompatActivity() {
                 .show()
         }
         findViewById<View>(R.id.btnNewYear).setOnClickListener { newYear() }
+        findViewById<View>(R.id.btnNotesBackup).setOnClickListener {
+            leaveLock()
+            val c = java.util.Calendar.getInstance()
+            notesBackup.launch("doroosi-notes-${c.get(java.util.Calendar.YEAR)}-${c.get(java.util.Calendar.MONTH) + 1}-${c.get(java.util.Calendar.DAY_OF_MONTH)}.zip")
+        }
+        findViewById<View>(R.id.btnNotesRestore).setOnClickListener {
+            leaveLock()
+            notesRestore.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+        }
         renderStorage()
     }
 
@@ -281,8 +304,15 @@ class AdminActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val size = runCatching { Tg.filesSize(this@AdminActivity) }.getOrDefault(0L)
             val local = runCatching { withContext(Dispatchers.IO) { LocalLessons.totalSize(this@AdminActivity) } }.getOrDefault(0L)
-            info.text = "ملفات تيليجرام: " + readableSize(size) + "\nالدروس المحفوظة: " + readableSize(local)
+            val notes = runCatching { withContext(Dispatchers.IO) { NoteFiles.totalSize(this@AdminActivity) } }.getOrDefault(0L)
+            info.text = "ملفات تيليجرام: " + readableSize(size) + "\nالدروس المحفوظة: " + readableSize(local) +
+                "\nالمذكرات (" + store.notes().size + "): " + readableSize(notes)
         }
+    }
+
+    private fun leaveLock() {
+        val am = getSystemService(ActivityManager::class.java)
+        if (am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) runCatching { stopLockTask() }
     }
 
     /** بداية سنة جديدة: يختار المشرف ما يُمسح. */
@@ -290,9 +320,9 @@ class AdminActivity : AppCompatActivity() {
         val labels = arrayOf(
             "ملفات تيليجرام المنزّلة", "الامتحانات", "عدّاد المشاهدات",
             "الجدول الأسبوعي", "قنوات وقوائم يوتيوب", "اختيار مجموعات تيليجرام واختصارات واتساب",
-            "الدروس المحفوظة (MP4 وصوت)"
+            "الدروس المحفوظة (MP4 وصوت)", "المذكرات وصورها (الدرجات والملاحظات)"
         )
-        val checked = booleanArrayOf(true, true, true, false, false, false, true)
+        val checked = booleanArrayOf(true, true, true, false, false, false, true, false)
         MaterialAlertDialogBuilder(this)
             .setTitle("بداية سنة دراسية جديدة: ماذا تمسح؟")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
@@ -328,6 +358,7 @@ class AdminActivity : AppCompatActivity() {
                 store.selectedSubject = ""
             }
             if (c[6]) withContext(Dispatchers.IO) { LocalLessons.clearAll(this@AdminActivity) }
+            if (c[7]) withContext(Dispatchers.IO) { NoteFiles.clearAll(this@AdminActivity) }
             if (c[5]) {
                 store.saveTgChats(emptyList())
                 store.saveWaLinks(emptyList())
