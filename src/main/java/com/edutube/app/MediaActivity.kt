@@ -44,6 +44,22 @@ class MediaActivity : AppCompatActivity() {
             v.setMediaController(controller)
             v.setVideoPath(path)
             v.setOnPreparedListener { it.start() }
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // عدّ المشاهدة للدروس المحفوظة
+            val watchId = intent.getStringExtra("watch_id")
+            if (!watchId.isNullOrEmpty() && savedInstanceState == null) {
+                Store(this).incrementWatch(Video(watchId, intent.getStringExtra("watch_title").orEmpty()))
+            }
+            val title = intent.getStringExtra("watch_title")
+            if (!title.isNullOrEmpty()) {
+                root.addView(android.widget.TextView(this).apply {
+                    text = title
+                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                    setPadding(0, (24 * resources.displayMetrics.density).toInt(), 0, 0)
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+            }
             root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             video = v
         } else {

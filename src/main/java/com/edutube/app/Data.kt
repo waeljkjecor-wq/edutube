@@ -31,6 +31,21 @@ data class Period(
 
 data class WaLink(val name: String, val link: String)
 
+/** درس محفوظ على الهاتف (فيديو أو صوت) يعمل دون إنترنت. */
+data class LocalLesson(
+    val id: Long,
+    val name: String,
+    val stage: String,
+    val subject: String,
+    val path: String,
+    val thumb: String,
+    val size: Long,
+    val duration: Int,
+    val audio: Boolean
+) {
+    val watchId: String get() = "local:$id"
+}
+
 /** محادثة تيليجرام مسموحة. write = يُسمح للطالب بالكتابة فيها. */
 data class TgChat(val id: Long, val title: String, val write: Boolean = false)
 
@@ -66,14 +81,48 @@ val DEFAULT_SUBJECTS = listOf(
 /** توحيد اسم المادة للمقارنة: «رياضيات» = «الرياضيات». */
 fun normSubject(s: String): String = s.trim().replace(" ", "").removePrefix("ال")
 
-fun Store.stagesInUse(): List<String> = sources().map { it.stage.trim() }.filter { it.isNotEmpty() }.distinct()
+fun Store.stagesInUse(): List<String> =
+    (sources().map { it.stage.trim() } + localLessons().map { it.stage.trim() }).filter { it.isNotEmpty() }.distinct()
 
 fun Store.subjectsInUse(): List<String> =
-    sources().map { it.subject.trim() }.filter { it.isNotEmpty() }.distinctBy { normSubject(it) }
+    (sources().map { it.subject.trim() } + localLessons().map { it.subject.trim() })
+        .filter { it.isNotEmpty() }.distinctBy { normSubject(it) }
+
+fun Store.localLessons(): List<LocalLesson> {
+    val a = runCatching { JSONArray(raw("local_lessons") ?: "[]") }.getOrElse { JSONArray() }
+    val out = mutableListOf<LocalLesson>()
+    for (i in 0 until a.length()) {
+        val o = a.optJSONObject(i) ?: continue
+        out.add(
+            LocalLesson(
+                o.optLong("id"), o.optString("name"), o.optString("stage"), o.optString("subject"),
+                o.optString("path"), o.optString("thumb"), o.optLong("size"), o.optInt("duration"), o.optBoolean("audio")
+            )
+        )
+    }
+    return out
+}
+
+fun Store.saveLocalLessons(list: List<LocalLesson>) {
+    val a = JSONArray()
+    list.forEach {
+        a.put(
+            JSONObject().put("id", it.id).put("name", it.name).put("stage", it.stage).put("subject", it.subject)
+                .put("path", it.path).put("thumb", it.thumb).put("size", it.size).put("duration", it.duration)
+                .put("audio", it.audio)
+        )
+    }
+    putRaw("local_lessons", a.toString())
+}
+
+fun Store.hasLocalFor(subject: String): Boolean =
+    subject.isNotBlank() && localLessons().any { it.subject.isNotBlank() && normSubject(it.subject) == normSubject(subject) }
 
 /** هل توجد دروس مضافة لهذه المادة؟ */
 fun Store.hasLessonsFor(subject: String): Boolean =
-    subject.isNotBlank() && sources().any { it.subject.isNotBlank() && normSubject(it.subject) == normSubject(subject) }
+    subject.isNotBlank() && (
+        sources().any { it.subject.isNotBlank() && normSubject(it.subject) == normSubject(subject) } || hasLocalFor(subject)
+        )
 
 var Store.selectedStage: String
     get() = raw("sel_stage") ?: ""

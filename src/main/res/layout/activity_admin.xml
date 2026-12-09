@@ -442,6 +442,44 @@
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp" />
 
+            <!-- الدروس المحفوظة -->
+            <TextView
+                android:id="@+id/localTitle"
+                style="@style/SectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="4dp"
+                android:text="الدروس المحفوظة (MP4 وصوت)" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="ملفات فيديو أو صوت من الهاتف تُنسخ داخل التطبيق وتعمل دون إنترنت. تظهر للطالب في تبويب «محفوظ»."
+                android:textColor="@color/muted"
+                android:textSize="12.5sp" />
+
+            <LinearLayout
+                style="@style/CardBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnImportLocal"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:text="استيراد ملفات فيديو أو صوت"
+                    app:icon="@drawable/ic_add"
+                    app:iconGravity="textStart" />
+
+                <LinearLayout
+                    android:id="@+id/localAdminList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
             <!-- التخزين -->
             <TextView
                 style="@style/SectionTitle"

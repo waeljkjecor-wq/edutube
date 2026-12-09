@@ -37,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var continueCard: View
     private lateinit var tabYt: TextView
     private lateinit var tabTg: TextView
+    private lateinit var tabLocal: TextView
+    private lateinit var localPaneView: View
+    private lateinit var localPane: LocalPane
     private lateinit var searchRow: View
     private lateinit var lessonsExtras: View
     private lateinit var tgPaneView: View
@@ -78,6 +81,8 @@ class MainActivity : AppCompatActivity() {
         continueCard = findViewById(R.id.continueCard)
         tabYt = findViewById(R.id.tabYt)
         tabTg = findViewById(R.id.tabTg)
+        tabLocal = findViewById(R.id.tabLocal)
+        localPaneView = findViewById(R.id.localPane)
         searchRow = findViewById(R.id.searchRow)
         lessonsExtras = findViewById(R.id.lessonsExtras)
         tgPaneView = findViewById(R.id.tgPane)
@@ -111,9 +116,11 @@ class MainActivity : AppCompatActivity() {
         )
         schedulePane = SchedulePane(this, schedulePaneView) { openSubject(it) }
         telegramPane = TelegramPane(this, tgPaneView)
+        localPane = LocalPane(this, localPaneView)
 
         tabYt.setOnClickListener { setLessonsTab("yt") }
         tabTg.setOnClickListener { setLessonsTab("tg") }
+        tabLocal.setOnClickListener { setLessonsTab("local") }
 
         bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
@@ -178,6 +185,7 @@ class MainActivity : AppCompatActivity() {
             "schedule" -> schedulePane.refresh()
         }
         if (lessonsTab == "tg") telegramPane.refresh()
+        if (lessonsTab == "local") localPane.refresh(currentStage())
         applyLock()
         prefetch()
         Tg.autoDownloadScan(this)
@@ -216,25 +224,35 @@ class MainActivity : AppCompatActivity() {
         mainContent.visibility = View.GONE
         searchList.visibility = View.GONE
         tgPaneView.visibility = View.GONE
+        localPaneView.visibility = View.GONE
     }
 
     private fun setLessonsTab(t: String) {
         lessonsTab = t
-        val yt = t == "yt"
-        styleTab(tabYt, yt)
-        styleTab(tabTg, !yt)
-        searchRow.visibility = if (yt) View.VISIBLE else View.GONE
+        styleTab(tabYt, t == "yt")
+        styleTab(tabTg, t == "tg")
+        styleTab(tabLocal, t == "local")
+        searchRow.visibility = if (t == "yt") View.VISIBLE else View.GONE
         if (section != "lessons") return
-        if (yt) {
-            tgPaneView.visibility = View.GONE
-            runSearch(search.text.toString())
-        } else {
-            mainContent.visibility = View.GONE
-            searchList.visibility = View.GONE
-            tgPaneView.visibility = View.VISIBLE
-            telegramPane.refresh()
+        mainContent.visibility = View.GONE
+        searchList.visibility = View.GONE
+        tgPaneView.visibility = View.GONE
+        localPaneView.visibility = View.GONE
+        when (t) {
+            "tg" -> {
+                tgPaneView.visibility = View.VISIBLE
+                telegramPane.refresh()
+            }
+            "local" -> {
+                localPaneView.visibility = View.VISIBLE
+                localPane.refresh(currentStage())
+            }
+            else -> runSearch(search.text.toString())
         }
     }
+
+    /** المرحلة المختارة (فارغة إن وُجدت مرحلة واحدة فقط). */
+    private fun currentStage(): String = if (store.stagesInUse().size > 1) store.selectedStage else ""
 
     private fun styleTab(v: TextView, on: Boolean) {
         if (on) {
@@ -333,6 +351,13 @@ class MainActivity : AppCompatActivity() {
     /** يفتح دروس مادة معيّنة (من الجدول أو بطاقة الامتحان). */
     fun openSubject(subject: String) {
         val match = store.sources().firstOrNull { it.subject.isNotBlank() && normSubject(it.subject) == normSubject(subject) }
+        if (match == null && store.hasLocalFor(subject)) {
+            // لا يوجد في يوتيوب، لكن توجد دروس محفوظة لهذه المادة
+            localPane.subject = subject
+            lessonsTab = "local"
+            if (section == "lessons") setLessonsTab("local") else bottomNav.selectedItemId = R.id.nav_lessons
+            return
+        }
         if (match == null) {
             toast("لا توجد دروس مضافة لمادة $subject")
             return

@@ -1,10 +1,14 @@
 package com.edutube.app
 
+import android.app.ActivityManager
+import android.content.Context
+import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -22,10 +26,16 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AdminActivity : AppCompatActivity() {
     private lateinit var store: Store
+
+    private val pickLocal = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) askLocalMeta(uris)
+    }
     private lateinit var sourcesAdapter: AdminSourceAdapter
     private lateinit var typeGroup: MaterialButtonToggleGroup
     private lateinit var input: TextInputEditText
@@ -127,6 +137,7 @@ class AdminActivity : AppCompatActivity() {
         setupTelegram()
         setupWhatsApp()
         setupStorage()
+        setupLocal()
         refreshSources()
         renderStats()
     }
@@ -269,7 +280,8 @@ class AdminActivity : AppCompatActivity() {
         val info = findViewById<TextView>(R.id.storageInfo)
         lifecycleScope.launch {
             val size = runCatching { Tg.filesSize(this@AdminActivity) }.getOrDefault(0L)
-            info.text = "ملفات تيليجرام المحفوظة على الهاتف: " + readableSize(size)
+            val local = runCatching { withContext(Dispatchers.IO) { LocalLessons.totalSize(this@AdminActivity) } }.getOrDefault(0L)
+            info.text = "ملفات تيليجرام: " + readableSize(size) + "\nالدروس المحفوظة: " + readableSize(local)
         }
     }
 
@@ -277,9 +289,10 @@ class AdminActivity : AppCompatActivity() {
     private fun newYear() {
         val labels = arrayOf(
             "ملفات تيليجرام المنزّلة", "الامتحانات", "عدّاد المشاهدات",
-            "الجدول الأسبوعي", "قنوات وقوائم يوتيوب", "اختيار مجموعات تيليجرام واختصارات واتساب"
+            "الجدول الأسبوعي", "قنوات وقوائم يوتيوب", "اختيار مجموعات تيليجرام واختصارات واتساب",
+            "الدروس المحفوظة (MP4 وصوت)"
         )
-        val checked = booleanArrayOf(true, true, true, false, false, false)
+        val checked = booleanArrayOf(true, true, true, false, false, false, true)
         MaterialAlertDialogBuilder(this)
             .setTitle("بداية سنة دراسية جديدة: ماذا تمسح؟")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
@@ -314,6 +327,7 @@ class AdminActivity : AppCompatActivity() {
                 store.selectedStage = ""
                 store.selectedSubject = ""
             }
+            if (c[6]) withContext(Dispatchers.IO) { LocalLessons.clearAll(this@AdminActivity) }
             if (c[5]) {
                 store.saveTgChats(emptyList())
                 store.saveWaLinks(emptyList())
@@ -322,9 +336,144 @@ class AdminActivity : AppCompatActivity() {
             renderStats()
             renderWa()
             renderStorage()
+            renderLocal()
             renderTgStatus(Tg.state.value)
             toast("تم. سنة دراسية موفّقة 🎓")
         }
+    }
+
+    // ---------- الدروس المحفوظة ----------
+
+    private fun setupLocal() {
+        findViewById<View>(R.id.btnImportLocal).setOnClickListener {
+            // قفل الشاشة يمنع فتح منتقي الملفات، فنوقفه مؤقتاً (يعود عند الرجوع للرئيسية)
+            try {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                if (am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) stopLockTask()
+            } catch (_: Exception) {
+            }
+            try {
+                pickLocal.launch(arrayOf("video/*", "audio/*"))
+            } catch (_: Exception) {
+                toast("تعذّر فتح الملفات")
+            }
+        }
+        renderLocal()
+    }
+
+    /** بعد اختيار الملفات: تحديد المرحلة والمادة (والاسم إن كان ملفاً واحداً) ثم الاستيراد. */
+    private fun askLocalMeta(uris: List<Uri>) {
+        val dialog = BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.dialog_source, null)
+        dialog.setContentView(v)
+        v.findViewById<TextView>(R.id.dsOriginal).text =
+            if (uris.size == 1) "ملف واحد" else "${uris.size} ملفات: تُستخدم أسماء الملفات أسماءً للدروس"
+        val name = v.findViewById<TextInputEditText>(R.id.dsName)
+        if (uris.size > 1) (name.parent?.parent as? View)?.visibility = View.GONE
+        val stage = v.findViewById<MaterialAutoCompleteTextView>(R.id.dsStage)
+        stage.setSimpleItems(stageOptions())
+        stage.setText(store.lastAddStage, false)
+        val subject = v.findViewById<MaterialAutoCompleteTextView>(R.id.dsSubject)
+        subject.setSimpleItems(subjectOptions())
+        v.findViewById<com.google.android.material.button.MaterialButton>(R.id.dsSave).text = "استيراد"
+        v.findViewById<View>(R.id.dsSave).setOnClickListener {
+            val st = stage.text?.toString()?.trim().orEmpty()
+            val sb = subject.text?.toString()?.trim().orEmpty()
+            val nm = name.text?.toString()?.trim().orEmpty()
+            if (st.isNotEmpty()) store.lastAddStage = st
+            dialog.dismiss()
+            importLocal(uris, st, sb, nm)
+        }
+        dialog.show()
+    }
+
+    private fun importLocal(uris: List<Uri>, stage: String, subject: String, name: String) {
+        val status = TextView(this).apply {
+            val pad = (24 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            textSize = 15f
+            text = "جارٍ الاستيراد…"
+        }
+        val progress = MaterialAlertDialogBuilder(this)
+            .setTitle("استيراد الدروس")
+            .setView(status)
+            .setCancelable(false)
+            .create()
+        progress.show()
+        lifecycleScope.launch {
+            var ok = 0
+            uris.forEachIndexed { i, uri ->
+                status.text = "جارٍ نسخ الملف ${i + 1} من ${uris.size}…\nالملفات الكبيرة تأخذ وقتاً."
+                val r = runCatching {
+                    withContext(Dispatchers.IO) {
+                        LocalLessons.import(this@AdminActivity, uri, stage, subject, if (uris.size == 1) name else "")
+                    }
+                }
+                r.onSuccess { l ->
+                    store.saveLocalLessons(store.localLessons() + l)
+                    ok++
+                }
+            }
+            progress.dismiss()
+            toast(if (ok == uris.size) "تم استيراد $ok درس" else "تم استيراد $ok من ${uris.size}")
+            renderLocal()
+            renderStorage()
+        }
+    }
+
+    private fun renderLocal() {
+        val box = findViewById<LinearLayout>(R.id.localAdminList)
+        box.removeAllViews()
+        val list = store.localLessons()
+        findViewById<TextView>(R.id.localTitle).text = "الدروس المحفوظة (${list.size})"
+        list.forEach { l ->
+            val row = layoutInflater.inflate(R.layout.item_admin_source, box, false)
+            row.findViewById<TextView>(R.id.tag).text = if (l.audio) "صوت" else "فيديو"
+            val meta = listOf(l.stage, l.subject, readableSize(l.size)).filter { it.isNotBlank() }.joinToString(" · ")
+            row.findViewById<TextView>(R.id.name).text = l.name + "\n" + meta
+            row.findViewById<View>(R.id.btnEdit).setOnClickListener { editLocal(l) }
+            row.findViewById<View>(R.id.btnDelete).setOnClickListener {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("حذف «${l.name}»؟")
+                    .setMessage("سيُحذف الملف من الهاتف نهائياً.")
+                    .setPositiveButton("حذف") { _, _ ->
+                        LocalLessons.delete(l)
+                        store.saveLocalLessons(store.localLessons().filter { it.id != l.id })
+                        renderLocal()
+                        renderStorage()
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            box.addView(row)
+        }
+    }
+
+    private fun editLocal(l: LocalLesson) {
+        val dialog = BottomSheetDialog(this)
+        val v = layoutInflater.inflate(R.layout.dialog_source, null)
+        dialog.setContentView(v)
+        v.findViewById<TextView>(R.id.dsOriginal).text = (if (l.audio) "صوت" else "فيديو") + " · " + readableSize(l.size)
+        val name = v.findViewById<TextInputEditText>(R.id.dsName)
+        name.setText(l.name)
+        val stage = v.findViewById<MaterialAutoCompleteTextView>(R.id.dsStage)
+        stage.setSimpleItems(stageOptions())
+        stage.setText(l.stage, false)
+        val subject = v.findViewById<MaterialAutoCompleteTextView>(R.id.dsSubject)
+        subject.setSimpleItems(subjectOptions())
+        subject.setText(l.subject, false)
+        v.findViewById<View>(R.id.dsSave).setOnClickListener {
+            val updated = l.copy(
+                name = name.text?.toString()?.trim().orEmpty().ifBlank { l.name },
+                stage = stage.text?.toString()?.trim().orEmpty(),
+                subject = subject.text?.toString()?.trim().orEmpty()
+            )
+            store.saveLocalLessons(store.localLessons().map { if (it.id == l.id) updated else it })
+            dialog.dismiss()
+            renderLocal()
+            toast("تم الحفظ")
+        }
+        dialog.show()
     }
 
     // ---------- واتساب ----------
